@@ -1,32 +1,624 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
-model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+// Ad Account - Multi-account support
+model AdAccount {
+  id                String        @id @default(cuid())
+  name              String
+  accountId         String        @unique // Facebook Ad Account ID
+  accessToken       String        // Encrypted access token
+  currency          String        @default("USD")
+  timezone          String        @default("America/New_York")
+  status            String        @default("active") // active, paused, disabled
+  totalSpent        Float         @default(0)
+  totalRevenue      Float         @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  campaigns         Campaign[]
+  adCreatives       AdCreative[]
+  strategies        Strategy[]
+  automatedRules    AutomatedRule[]
+  performanceLogs   PerformanceLog[]
+  competitors       Competitor[]
+  targetingAudiences TargetingAudience[]
+  lookalikeAudiences LookalikeAudience[]
+  pixelEvents       PixelEvent[]
+  scheduledReports  ScheduledReport[]
+  chatMessages      ChatMessage[]
+  websites          Website[]
 }
 
-model Post {
-  id        String   @id @default(cuid())
-  title     String
-  content   String?
-  published Boolean  @default(false)
-  authorId  String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+// Campaign
+model Campaign {
+  id              String      @id @default(cuid())
+  adAccountId     String
+  adAccount       AdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  name            String
+  objective       String      // CONVERSIONS, TRAFFIC, AWARENESS, LEADS, etc.
+  status          String      @default("draft") // draft, active, paused, completed, archived
+  budgetType      String      @default("daily") // daily, lifetime
+  budgetAmount    Float       @default(0)
+  spentAmount     Float       @default(0)
+  revenue         Float       @default(0)
+  roas            Float       @default(0)
+  ctr             Float       @default(0)
+  cpc             Float       @default(0)
+  cpm             Float       @default(0)
+  conversions     Int         @default(0)
+  clicks          Int         @default(0)
+  impressions     Int         @default(0)
+  reach           Int         @default(0)
+  startDate       DateTime?
+  endDate         DateTime?
+  targetAudience  String?     // JSON string for audience targeting
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  adSets          AdSet[]
+  performanceLogs PerformanceLog[]
+  funnelEvents    FunnelEvent[]
+  placements      PlacementPerformance[]
+  aiRecommendations AIRecommendation[]
+}
+
+// Ad Set (Ad Group)
+model AdSet {
+  id              String      @id @default(cuid())
+  campaignId      String
+  campaign        Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  name            String
+  status          String      @default("draft")
+  budgetAmount    Float       @default(0)
+  spentAmount     Float       @default(0)
+  bidStrategy     String      @default("LOWEST_COST") // LOWEST_COST, TARGET_COST, BID_CAP
+  bidAmount       Float?
+  targeting       String?     // JSON string for targeting
+  placements      String?     // JSON string for placements
+  startTime       DateTime?
+  endTime         DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  ads             Ad[]
+}
+
+// Individual Ad
+model Ad {
+  id              String      @id @default(cuid())
+  adSetId         String
+  adSet           AdSet       @relation(fields: [adSetId], references: [id], onDelete: Cascade)
+  name            String
+  status          String      @default("draft")
+  adCreativeId    String?
+  adCreative      AdCreative? @relation(fields: [adCreativeId], references: [id])
+  spentAmount     Float       @default(0)
+  revenue         Float       @default(0)
+  clicks          Int         @default(0)
+  impressions     Int         @default(0)
+  conversions     Int         @default(0)
+  ctr             Float       @default(0)
+  cpc             Float       @default(0)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  abTestVariants  ABTestVariant[]
+}
+
+// Ad Creative Library
+model AdCreative {
+  id              String      @id @default(cuid())
+  adAccountId     String
+  adAccount       AdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  name            String
+  type            String      @default("image") // image, video, carousel, collection
+  headline        String?
+  description     String?
+  callToAction    String?     // SHOP_NOW, LEARN_MORE, SIGN_UP, etc.
+  mediaUrl        String?     // URL to the media
+  thumbnailUrl    String?
+  destinationUrl  String?
+  tags            String?     // JSON array of tags
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  ads             Ad[]
+  adCopies        AdCopy[]
+}
+
+// A/B Test Variant
+model ABTestVariant {
+  id              String      @id @default(cuid())
+  adId            String
+  ad              Ad         @relation(fields: [adId], references: [id], onDelete: Cascade)
+  variantName     String
+  changes         String      // JSON string describing what changed
+  spentAmount     Float       @default(0)
+  revenue         Float       @default(0)
+  clicks          Int         @default(0)
+  impressions     Int         @default(0)
+  conversions     Int         @default(0)
+  isWinner        Boolean     @default(false)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Marketing Strategy Templates
+model Strategy {
+  id              String      @id @default(cuid())
+  adAccountId     String
+  adAccount       AdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  category        String      @default("general") // general, ecommerce, lead_gen, awareness, retargeting
+  objective       String      @default("CONVERSIONS")
+  budgetAllocation String?    // JSON string for budget allocation rules
+  targetingRules  String?     // JSON string for targeting recommendations
+  biddingStrategy String?     // JSON string for bidding recommendations
+  timeline        String?     // Recommended timeline
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Automated Rules
+model AutomatedRule {
+  id              String      @id @default(cuid())
+  adAccountId     String
+  adAccount       AdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  trigger         String      // metric threshold trigger (JSON)
+  condition       String      // condition to check (JSON)
+  action          String      // action to take (JSON)
+  isActive        Boolean     @default(true)
+  lastTriggered   DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Performance Logs for tracking history
+model PerformanceLog {
+  id              String      @id @default(cuid())
+  adAccountId     String
+  adAccount       AdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  campaignId      String?
+  campaign        Campaign?   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  date            DateTime
+  spent           Float       @default(0)
+  revenue         Float       @default(0)
+  clicks          Int         @default(0)
+  impressions     Int         @default(0)
+  conversions     Int         @default(0)
+  reach           Int         @default(0)
+  ctr             Float       @default(0)
+  cpc             Float       @default(0)
+  cpm             Float       @default(0)
+  roas            Float       @default(0)
+  createdAt       DateTime    @default(now())
+}
+
+// ROI Projections
+model ROIProjection {
+  id              String      @id @default(cuid())
+  name            String
+  budget          Float
+  expectedROAS    Float
+  expectedCTR     Float
+  expectedCPC     Float
+  expectedConversions Int
+  productPrice    Float
+  profitMargin    Float
+  timeframe       String      @default("30_days")
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Notification/Alert
+model Alert {
+  id              String      @id @default(cuid())
+  type            String      // budget_alert, performance_alert, conversion_alert
+  title           String
+  message         String
+  severity        String      @default("info") // info, warning, critical
+  isRead          Boolean     @default(false)
+  metadata        String?     // JSON string for additional data
+  createdAt       DateTime    @default(now())
+}
+
+// ==================== NEW FEATURES ====================
+
+// AI-Powered Recommendations
+model AIRecommendation {
+  id              String      @id @default(cuid())
+  campaignId      String
+  campaign        Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  type            String      // budget_optimization, targeting, creative, bidding, pause
+  title           String
+  description     String
+  impact          String      // high, medium, low
+  potentialSavings Float?
+  potentialRevenue Float?
+  status          String      @default("pending") // pending, applied, dismissed
+  appliedAt       DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Competitor Analysis
+model Competitor {
+  id              String      @id @default(cuid())
+  adAccountId     String
+  adAccount       AdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  name            String
+  domain          String?
+  facebookPage    String?
+  industry        String?
+  estimatedBudget Float?
+  estimatedReach  Int?
+  topKeywords     String?     // JSON array
+  adCount         Int         @default(0)
+  activeAds       Int         @default(0)
+  avgCTR          Float?
+  avgCPC          Float?
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  competitorAds   CompetitorAd[]
+}
+
+// Competitor Ad Snapshots
+model CompetitorAd {
+  id              String      @id @default(cuid())
+  competitorId    String
+  competitor      Competitor  @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+  headline        String?
+  description     String?
+  mediaUrl        String?
+  callToAction    String?
+  landingPage     String?
+  firstSeen       DateTime
+  lastSeen        DateTime
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+}
+
+// Targeting Audience Builder
+model TargetingAudience {
+  id              String      @id @default(cuid())
+  adAccountId     String
+  adAccount       AdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  type            String      @default("custom") // custom, lookalike, saved
+  size            Int         @default(0) // estimated audience size
+  
+  // Demographics
+  ageMin          Int         @default(18)
+  ageMax          Int         @default(65)
+  genders         String?     // JSON array: ["male", "female", "all"]
+  locations       String?     // JSON array of locations
+  languages       String?     // JSON array
+  
+  // Interests
+  interests       String?     // JSON array of interest categories
+  behaviors       String?     // JSON array of behaviors
+  connections     String?     // JSON array of page connections
+  
+  // Advanced
+  customAudiences String?     // JSON array of custom audience IDs
+  excludedAudiences String?   // JSON array of excluded audience IDs
+  
+  // Performance tracking
+  estimatedCTR    Float?
+  estimatedCPC    Float?
+  estimatedReach  Int?
+  
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Ad Copy Generator (AI Generated)
+model AdCopy {
+  id              String      @id @default(cuid())
+  adCreativeId    String?
+  adCreative      AdCreative? @relation(fields: [adCreativeId], references: [id])
+  
+  // Generation parameters
+  product         String
+  targetAudience  String
+  tone            String      @default("professional") // professional, casual, urgent, friendly
+  style           String      @default("benefit") // benefit, feature, story, question
+  
+  // Generated content
+  headlines       String?     // JSON array of generated headlines
+  descriptions    String?     // JSON array of generated descriptions
+  callToActions   String?     // JSON array of CTAs
+  
+  // Selected version
+  selectedHeadline String?
+  selectedDescription String?
+  selectedCTA     String?
+  
+  // Performance if used
+  ctr             Float?
+  conversionRate  Float?
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Budget Pacing
+model BudgetPacing {
+  id              String      @id @default(cuid())
+  campaignId      String      @unique
+  totalBudget     Float
+  dailyBudget     Float
+  spentToDate     Float       @default(0)
+  remainingBudget Float
+  daysRemaining   Int
+  dailySpendRate  Float       @default(0) // actual daily spend
+  idealSpendRate  Float       @default(0) // ideal daily spend to pace correctly
+  pacingStatus    String      @default("on_track") // on_track, under_pacing, over_pacing
+  projectedOverspend Float?
+  projectedUnderspend Float?
+  recommendations String?     // JSON array of recommendations
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Conversion Funnel
+model FunnelEvent {
+  id              String      @id @default(cuid())
+  campaignId      String
+  campaign        Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  eventType       String      // impression, click, add_to_cart, initiate_checkout, purchase
+  count           Int         @default(0)
+  value           Float       @default(0)
+  date            DateTime
+  createdAt       DateTime    @default(now())
+}
+
+// Currency Exchange Rates
+model CurrencyRate {
+  id              String      @id @default(cuid())
+  baseCurrency    String      @default("USD")
+  targetCurrency  String
+  rate            Float
+  lastUpdated     DateTime    @default(now())
+}
+
+// Scheduled Reports
+model ScheduledReport {
+  id              String      @id @default(cuid())
+  adAccountId     String
+  adAccount       AdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  name            String
+  type            String      // daily, weekly, monthly, custom
+  schedule        String      // JSON for schedule configuration
+  recipients      String      // JSON array of email addresses
+  format          String      @default("pdf") // pdf, excel, email
+  includeCharts   Boolean     @default(true)
+  lastSent        DateTime?
+  nextSend        DateTime?
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Pixel Events
+model PixelEvent {
+  id              String      @id @default(cuid())
+  adAccountId     String
+  adAccount       AdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  pixelId         String
+  eventName       String      // PageView, ViewContent, AddToCart, Purchase, etc.
+  eventCategory   String      // top_of_funnel, middle_of_funnel, bottom_of_funnel
+  description     String?
+  parameters      String?     // JSON for event parameters
+  eventCount      Int         @default(0)
+  eventValue      Float       @default(0)
+  lastTriggered   DateTime?
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Lookalike Audience
+model LookalikeAudience {
+  id              String      @id @default(cuid())
+  adAccountId     String
+  adAccount       AdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  name            String
+  sourceAudience  String      // Source audience name/ID
+  sourceType      String      // page_fans, customer_list, website_visitors, app_users
+  similarity      Int         @default(1) // 1-10, 1 being most similar
+  country         String?
+  estimatedSize   Int?
+  audienceId      String?     // Facebook audience ID
+  status          String      @default("creating") // creating, ready, error
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Ad Placement Performance
+model PlacementPerformance {
+  id              String      @id @default(cuid())
+  campaignId      String
+  campaign        Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  placement       String      // facebook_feed, instagram_feed, instagram_stories, audience_network, etc.
+  platform        String      // facebook, instagram, messenger, audience_network
+  
+  impressions     Int         @default(0)
+  clicks          Int         @default(0)
+  spent           Float       @default(0)
+  conversions     Int         @default(0)
+  revenue         Float       @default(0)
+  
+  ctr             Float       @default(0)
+  cpc             Float       @default(0)
+  cpm             Float       @default(0)
+  roas            Float       @default(0)
+  
+  date            DateTime
+  createdAt       DateTime    @default(now())
+}
+
+// Seasonal Campaign Templates
+model SeasonalTemplate {
+  id              String      @id @default(cuid())
+  name            String
+  event           String      // lebaran, christmas, new_year, harbolnas, valentine, etc.
+  industry        String?     // ecommerce, fashion, food, electronics, etc.
+  description     String?
+  
+  // Template configuration
+  objective       String
+  suggestedBudget String?     // JSON for budget recommendations
+  targeting       String?     // JSON for targeting suggestions
+  creativeThemes  String?     // JSON array of creative themes
+  copySuggestions String?     // JSON array of ad copy suggestions
+  timeline        String?     // When to start (e.g., "2 weeks before")
+  
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+// Chat Messages
+model ChatMessage {
+  id              String      @id @default(cuid())
+  adAccountId     String?
+  adAccount       AdAccount?  @relation(fields: [adAccountId], references: [id])
+  sessionId       String
+  role            String      // user, assistant
+  message         String
+  metadata        String?     // JSON for additional data
+  createdAt       DateTime    @default(now())
+}
+
+// ==================== WEBSITE BUILDER ====================
+
+// Website
+model Website {
+  id              String        @id @default(cuid())
+  adAccountId     String?
+  adAccount       AdAccount?    @relation(fields: [adAccountId], references: [id])
+  name            String
+  description     String?
+  domain          String?       // Custom domain
+  subdomain       String?       // Subdomain on our platform
+  favicon         String?
+  metaTitle       String?
+  metaDescription String?
+  primaryColor    String        @default("#3B82F6")
+  secondaryColor  String        @default("#1E40AF")
+  fontFamily      String        @default("Inter")
+  status          String        @default("draft") // draft, published, unpublished
+  publishedAt     DateTime?
+  pages           WebsitePage[]
+  templates       WebsiteTemplate[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+// Website Page
+model WebsitePage {
+  id              String          @id @default(cuid())
+  websiteId       String
+  website         Website         @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  name            String
+  slug            String          // URL path
+  title           String?
+  description     String?
+  isHomepage      Boolean         @default(false)
+  isPublished     Boolean         @default(false)
+  components      WebsiteComponent[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  @@unique([websiteId, slug])
+}
+
+// Website Component/Element
+model WebsiteComponent {
+  id              String          @id @default(cuid())
+  pageId          String
+  page            WebsitePage     @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  parentId        String?         // For nested components
+  parent          WebsiteComponent? @relation("ComponentHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children        WebsiteComponent[] @relation("ComponentHierarchy")
+  
+  // Component definition
+  type            String          // hero, header, footer, section, button, text, image, form, product_card, etc.
+  category        String          @default("content") // layout, content, form, commerce, media
+  
+  // Positioning
+  order           Int             @default(0)
+  width           String?         // full, half, third, quarter, or custom
+  padding         String?         // JSON: {top, right, bottom, left}
+  margin          String?         // JSON: {top, right, bottom, left}
+  
+  // Styling
+  styles          String?         // JSON for all CSS styles
+  customClasses   String?         // Custom Tailwind classes
+  
+  // Content
+  content         String?         // JSON for component-specific content
+  
+  // Pixel Events Integration
+  pixelEvents     String?         // JSON array of pixel events attached to this component
+  
+  // Animation
+  animation       String?         // JSON for animation settings
+  
+  // Responsive
+  hideOnMobile    Boolean         @default(false)
+  hideOnDesktop   Boolean         @default(false)
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+// Website Template (Pre-built)
+model WebsiteTemplate {
+  id              String        @id @default(cuid())
+  websiteId       String?
+  website         Website?      @relation(fields: [websiteId], references: [id])
+  name            String
+  description     String?
+  category        String        @default("ecommerce") // ecommerce, landing, portfolio, blog, saas
+  thumbnail       String?
+  pages           String        // JSON array of page configurations
+  components      String        // JSON array of component configurations
+  isPremium       Boolean       @default(false)
+  downloadCount   Int           @default(0)
+  isActive        Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+// Website Component Library (Reusable components)
+model ComponentLibrary {
+  id              String        @id @default(cuid())
+  name            String
+  description     String?
+  category        String        // header, hero, features, testimonials, pricing, cta, footer
+  thumbnail       String?
+  type            String
+  defaultContent  String        // JSON for default content
+  defaultStyles   String        // JSON for default styles
+  pixelEventSuggestions String? // JSON for suggested pixel events
+  isPremium       Boolean       @default(false)
+  usageCount      Int           @default(0)
+  isActive        Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 }
